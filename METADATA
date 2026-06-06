@@ -7,14 +7,14 @@ description: "Toybox: all-in-one Linux command line."
 third_party {
   license_type: UNENCUMBERED
   last_upgrade_date {
-    year: 2025
-    month: 7
-    day: 14
+    year: 2026
+    month: 5
+    day: 5
   }
   homepage: "https://landley.net/toybox/"
   identifier {
     type: "Git"
     value: "https://github.com/landley/toybox"
-    version: "209b2bf85edb974740be7dbeb8112726804a7ea4"
+    version: "36fc372482bc4eb8b96e546b5337d03bef341dcf"
   }
 }

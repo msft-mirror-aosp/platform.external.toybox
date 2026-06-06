@@ -453,6 +453,25 @@ GLOBALS(
 
 #define DEBUG 0
 
+static void debug_show_fds(char *who)
+{
+  int x = 0, fd = open("/proc/self/fd", O_RDONLY);
+  DIR *X = fdopendir(fd);
+  struct dirent *DE;
+  char *s, *ss = 0, buf[4096], *sss = buf;
+
+  if (!X) return;
+  for (; (DE = readdir(X));) {
+    if (atoi(DE->d_name) == fd) continue;
+    s = xreadlink(ss = xmprintf("/proc/self/fd/%s", DE->d_name));
+    if (s && *s != '.') sss += sprintf(sss, ", %s=%s"+2*!x++, DE->d_name, s);
+    free(s); free(ss);
+  }
+  *sss = 0;
+  dprintf(2, "%d %s fd:%s\n", getpid(), who, buf);
+  closedir(X);
+}
+
 // functions contain pipelines contain functions: prototype because loop
 static void free_pipeline(void *pipeline);
 // recalculate needs to get/set variables, but setvar_found calls recalculate
@@ -522,25 +541,6 @@ static void syntax_err(char *s)
   sherror_msg("syntax error: %s", s);
   toys.exitval = 2;
   if (!dashi()) xexit();
-}
-
-void debug_show_fds()
-{
-  int x = 0, fd = open("/proc/self/fd", O_RDONLY);
-  DIR *X = fdopendir(fd);
-  struct dirent *DE;
-  char *s, *ss = 0, buf[4096], *sss = buf;
-
-  if (!X) return;
-  for (; (DE = readdir(X));) {
-    if (atoi(DE->d_name) == fd) continue;
-    s = xreadlink(ss = xmprintf("/proc/self/fd/%s", DE->d_name));
-    if (s && *s != '.') sss += sprintf(sss, ", %s=%s"+2*!x++, DE->d_name, s);
-    free(s); free(ss);
-  }
-  *sss = 0;
-  dprintf(2, "%d fd:%s\n", getpid(), buf);
-  closedir(X);
 }
 
 static char **nospace(char **ss)
@@ -1043,7 +1043,7 @@ static struct sh_vars *setvar_long(char *s, int freeable, struct sh_fcall *ff)
   // Add if necessary, set value, and remove again if we added but set failed
   if (!(was = vv = findvar(s, &ff))) (vv = addvar(s, ff))->flags = VAR_NOFREE;
   if (!setvar_found(s, freeable, vv)) {
-    if (!was) memmove(vv, vv+1, sizeof(ff->vars)*(--ff->varslen-(vv-ff->vars)));
+    if (!was) memmove(vv, vv+1, sizeof(struct sh_vars)*(ff->varslen-- -(vv-ff->vars)));
 
     return 0;
   }
@@ -1078,7 +1078,7 @@ static int unsetvar(char *name)
     // free from global context
     } else {
       if (!(var->flags&VAR_NOFREE)) free(var->str);
-      memmove(var, var+1, sizeof(ff->vars)*(ff->varslen-- -(var-ff->vars)));
+      memmove(var, var+1, sizeof(struct sh_vars)*(ff->varslen-- -(var-ff->vars)));
     }
     if (!strcmp(name, "IFS"))
       do ff->ifs = " \t\n"; while ((ff = ff->next) != TT.ff->prev);
@@ -1261,7 +1261,7 @@ static int save_redirect(int **rd, int from, int to)
 {
   int cnt, hfd, *rr;
 
-if (DEBUG) dprintf(2, "%d redir %d to %d\n", getpid(), from, to);
+if (DEBUG) dprintf(2, "%d redir %p %d to %d\n", getpid(), rd, from, to);
   if (from == to) return 0;
   // save displaced to, copying to high (>=10) file descriptor to undo later
   // except if we're saving to environment variable instead (don't undo that)
@@ -1274,7 +1274,7 @@ if (DEBUG) dprintf(2, "%d redir %d to %d\n", getpid(), from, to);
     if (from >= 0 && to != dup2(from, to)) {
       if (hfd >= 0) close(hfd);
 
-      return 1;
+      return 1; // filehandle exhaustion
     }
   } else {
     hfd = to;
@@ -1287,22 +1287,23 @@ if (DEBUG) dprintf(2, "%d redir %d to %d\n", getpid(), from, to);
   rr[2*cnt-1] = hfd;
   rr[2*cnt] = to;
 
-  return 0;
+  return 0; // success
 }
 
 // restore displaced filehandles, closing high filehandles they were copied to
-static void unredirect(int *urd)
+static void unredirect(int **urd)
 {
-  int *rr = urd+1, i;
+  int *rr = 1+*urd, i;
 
-  if (!urd) return;
+  if (!*urd) return;
 
-  for (i = 0; i<*urd; i++, rr += 2) if (rr[0] != -1) {
+  for (i = 0; i<**urd; i++, rr += 2) if (rr[0] != -1) {
     // No idea what to do about fd exhaustion here, so Steinbach's Guideline.
     dup2(rr[0], rr[1]);
     close(rr[0]);
   }
-  free(urd);
+  free(*urd);
+  *urd = 0;
 }
 
 // TODO: waitpid(WNOHANG) to clean up zombies and catch background& ending
@@ -1368,7 +1369,7 @@ static struct sh_pipeline *pop_block(void)
 
   // when ending a block, free, cleanup redirects and pop stack.
   if (blk->pout != -1) close(blk->pout);
-  unredirect(blk->urd);
+  unredirect(&blk->urd);
   llist_traverse(blk->fdelete, llist_free_arg);
   free(blk->farg.v);
   if (TT.ff->blk->next) {
@@ -1410,18 +1411,18 @@ static void free_function(struct sh_function *funky)
   free(funky);
 }
 
-static int free_process(struct sh_process *pp)
+static struct sh_process *free_process(struct sh_process *pp)
 {
-  int rc;
+  struct sh_process *next;
 
-  if (!pp) return 127;
-  rc = pp->exit;
+  if (!pp) return 0;
+  next = pp->next;
   if (!--pp->refcount) {
     llist_traverse(pp->delete, llist_free_arg);
     free(pp);
   }
 
-  return rc;
+  return next;
 }
 
 // Clean up and pop TT.ff
@@ -1447,8 +1448,7 @@ static void end_fcall(void)
   free(ff->blk);
   free_function(ff->function);
   if (ff->pp) {
-    unredirect(ff->pp->urd);
-    ff->pp->urd = 0;
+    unredirect(&ff->pp->urd);
     free_process(ff->pp);
   }
 
@@ -1474,7 +1474,7 @@ static void end_fcall(void)
 static int run_subshell(char *str, int len)
 {
   pid_t pid;
-if (DEBUG) { dprintf(2, "%d run_subshell %.*s\n", getpid(), len, str); debug_show_fds(); }
+if (DEBUG) { dprintf(2, "%d run_subshell %.*s\n", getpid(), len, str); debug_show_fds("run_subshell"); }
   // The with-mmu path is significantly faster.
   if (CFG_TOYBOX_FORK) {
     if ((pid = fork())<0) perror_msg("fork");
@@ -1547,14 +1547,14 @@ static int pipe_subshell(char *s, int len, int out)
   fcntl(pipes[!in], F_SETFD, FD_CLOEXEC);
   run_subshell(s, len);
   fcntl(pipes[!in], F_SETFD, 0);
-  unredirect(uu);
+  unredirect(&uu);
 
   return pipes[out];
 }
 
 // grab variable or special param (ala $$) up to len bytes. Return value.
 // set *used to length consumed. Does not handle $* and $@
-char *getvar_special(char *str, int len, int *used, struct arg_list **delete)
+static char *getvar_special(char *str, int len, int *used, struct arg_list **delete)
 {
   char *s = 0, *ss, cc = *str;
   unsigned uu;
@@ -1694,8 +1694,8 @@ static int wildcard_match(char *s, char *p, struct sh_arg *deck, int flags)
 
 // skip to next slash in wildcard path, passing count active ranges.
 // start at pattern[off] and deck[*idx], return pattern pos and update *idx
-char *wildcard_path(char *pattern, int off, struct sh_arg *deck, int *idx,
-  int count)
+static char *wildcard_path(char *pattern, int off, struct sh_arg *deck,
+  int *idx, int count)
 {
   char *p, *old;
   int i = 0, j = 0;
@@ -1730,7 +1730,7 @@ char *wildcard_path(char *pattern, int off, struct sh_arg *deck, int *idx,
 // Filesystem traversal callback
 // pass on: filename, portion of deck, portion of pattern,
 // input: pattern+offset, deck+offset. Need to update offsets.
-int do_wildcard_files(struct dirtree *node)
+static int do_wildcard_files(struct dirtree *node)
 {
   struct dirtree *nn;
   char *pattern, *patend;
@@ -1886,7 +1886,7 @@ static void wildcard_add_files(struct sh_arg *arg, char *pattern,
 
 // Copy string until } including escaped }
 // if deck collect wildcards, and store terminator at deck->v[deck->c]
-char *slashcopy(char *s, char *c, struct sh_arg *deck)
+static char *slashcopy(char *s, char *c, struct sh_arg *deck)
 {
   char *ss;
   long ii, jj;
@@ -1923,6 +1923,8 @@ static int expand_arg_nobrace(struct sh_arg *arg, char *str, unsigned flags,
   char cc, qq = flags&NO_QUOTE, sep[6], *new = str, *s, *ss = ss, *ifs, *slice;
   int ii = 0, oo = 0, xx, yy, dd, jj, kk, ll, mm;
   struct sh_arg deck = {0};
+
+  // TODO: ! history expansion
 
   // Tilde expansion
   if (!(flags&NO_TILDE) && *str == '~') {
@@ -2627,7 +2629,7 @@ static char *expand_one_arg(char *new, unsigned flags)
 // saved to pp->delete. Returns zero for success, nonzero for failure.
 static int expand_redir(struct sh_process *pp, struct sh_arg *arg, int skip)
 {
-  char *s = s, *ss, *sss, *cv = 0;
+  char *s = 0, *ss, *sss, *cv = 0;
   int j, to, from, here = 0;
 
   TT.hfd = 10;
@@ -2637,11 +2639,7 @@ static int expand_redir(struct sh_process *pp, struct sh_arg *arg, int skip)
   for (j = skip; j<arg->c; j++) {
     int saveclose = 0, bad = 0;
 
-    if (!strcmp(s = arg->v[j], "!")) {
-      pp->not ^= 1;
-
-      continue;
-    }
+    s = arg->v[j];
 
     // Handle <() >() redirectionss
     if ((*s == '<' || *s == '>') && s[1] == '(') {
@@ -3033,7 +3031,7 @@ static struct sh_process *run_command(void)
 
     jj = tl ? tl->flags : 0;
     TT.ff->_ = pp->arg.v[pp->arg.c-1];
-if (DEBUG) { dprintf(2, "%d run command %p %s\n", getpid(), TT.ff, *pp->arg.v); debug_show_fds(); }
+if (DEBUG) { dprintf(2, "%d run command %p %s\n", getpid(), TT.ff, *pp->arg.v); debug_show_fds("run_command"); }
 // TODO: figure out when can exec instead of forking, ala sh -c blah
 
     // Is this command a builtin that should run in this process?
@@ -3620,7 +3618,7 @@ flush:
 }
 
 // Find + and - jobs. Returns index of plus, writes minus to *minus
-int find_plus_minus(int *minus)
+static int find_plus_minus(int *minus)
 {
   long long when, then;
   int i, plus;
@@ -3637,14 +3635,47 @@ int find_plus_minus(int *minus)
   return plus;
 }
 
-char is_plus_minus(int i, int plus, int minus)
+static char is_plus_minus(int i, int plus, int minus)
 {
   return (i == plus) ? '+' : (i == minus) ? '-' : ' ';
 }
 
 
+// Return T.jobs index or -1 from identifier
+// Note, we don't return "ambiguous job spec", we return the first hit or -1.
+// TODO %% %+ %- %?ab
+static int find_job(char *s)
+{
+  char *ss;
+  long ll = strtol(s, &ss, 10);
+  int i, j;
+
+  if (!TT.jobs.c) return -1;
+  if (!*s || (!s[1] && strchr("%+-", *s))) {
+    int minus, plus = find_plus_minus(&minus);
+
+    return (*s == '-') ? minus : plus;
+  }
+
+  // Is this a %1 numeric jobspec?
+  if (s != ss && !*ss)
+    for (i = 0; i<TT.jobs.c; i++)
+      if (((struct sh_process *)TT.jobs.v[i])->job == ll) return i;
+
+  // Match start of command or %?abc
+  for (i = 0; i<TT.jobs.c; i++) {
+    struct sh_process *pp = (void *)TT.jobs.v[i];
+
+    if (strstart(&s, *pp->arg.v)) return i;
+    if (*s != '?' || !s[1]) continue;
+    for (j = 0; j<pp->arg.c; j++) if (strstr(pp->arg.v[j], s+1)) return i;
+  }
+
+  return -1;
+}
+
 // We pass in dash to avoid looping over every job each time
-char *show_job(struct sh_process *pp, char dash)
+static char *show_job(struct sh_process *pp, char dash)
 {
   char *s = "Run", *buf = 0;
   int i, j, len, len2;
@@ -3665,7 +3696,7 @@ char *show_job(struct sh_process *pp, char dash)
 }
 
 // Wait for pid to exit and remove from jobs table, returning process or 0.
-struct sh_process *wait_job(int pid, int nohang)
+static struct sh_process *wait_job(int pid, int nohang)
 {
   struct sh_process *pp QUIET;
   int ii, status, minus, plus;
@@ -3698,7 +3729,7 @@ static int wait_pipeline(struct sh_process *pp)
 {
   int rc = 0;
 
-  for (dlist_terminate(pp); pp; pp = pp->next) {
+  for (dlist_terminate(pp); pp; pp = free_process(pp)) {
     if (pp->pid) {
       // TODO job control: not xwait, handle EINTR ourselves and check signals
       pp->exit = xwaitpid(pp->pid);
@@ -3709,11 +3740,14 @@ static int wait_pipeline(struct sh_process *pp)
   }
 
   // Check for background jobs exiting
-  while ((pp = wait_job(-1, 1)) && dashi()) {
-    char *s = show_job(pp, pp->dash);
+  while ((pp = wait_job(-1, 1))) {
+    if (dashi()) {
+      char *s = show_job(pp, pp->dash);
 
-    dprintf(2, "%s\n", s);
-    free(s);
+      dprintf(2, "%s\n", s);
+      free(s);
+    }
+    free_process(pp);
   }
 
   return rc;
@@ -3723,7 +3757,7 @@ static int wait_pipeline(struct sh_process *pp)
 // Truncated to 4k at the moment, waiting for somebody to complain.
 static void do_prompt(char *prompt)
 {
-  char *s, *ss, c, cc, *pp = toybuf;
+  char *s, *ss, *sss, c, cc, *pp = toybuf;
   int len, ll;
 
   if (!prompt) return;
@@ -3747,26 +3781,46 @@ static void do_prompt(char *prompt)
       // Ignore bash's "nonprintable" hack; query our cursor position instead.
       if (cc=='[' || cc==']') continue;
       else if (cc=='$') *pp++ = getuid() ? '$' : '#';
-      else if (cc=='h' || cc=='H') {
-        *pp = 0;
-        gethostname(pp, len);
-        pp[len-1] = 0;
-        if (cc=='h' && (s = strchr(pp, '.'))) *s = 0;
-        pp += strlen(pp);
-      } else if (cc=='s') {
-        s = getbasename(*toys.argv);
-        while (*s && len--) *pp++ = *s++;
-      } else if (cc=='w') {
-        if ((s = getvar("PWD"))) {
+      else if (strchr("DdtT@A", cc)) {
+        char *end, *fmt = (char *[]){0, "%a %b %d", "%H:%M:%S", "%I:%M:%S",
+          "%I:%M %p", "%R"}[stridx("dtT@A", cc)];
+        time_t tt = time(0);
+
+        if (!fmt) {
+          // todo: slashcopy? Would allow escaped \} but can't handle missing }
+          if (*prompt!='{' || !(end = strchr(prompt+1, '}'))) *pp++ = cc;
+          else {
+            if (end==prompt+1) fmt = "%X";
+            else fmt = xstrndup(prompt, end-prompt);
+            prompt = end+1;
+          }
+        }
+        pp += strftime(pp, len, fmt, localtime(&tt));
+        if (cc=='D') free(fmt);
+      } else if (cc=='h' || cc=='H') {
+        if ((len = gethostname(pp, len)) && cc=='h' && (s = strchr(pp, '.')))
+          len = s-pp;
+      } else if (cc=='s')
+        for (s = getbasename(TT.argv0); *s && len--; *pp++ = *s++);
+      else if (cc=='u') {
+        struct passwd *pw = bufgetpwuid(ll = getuid());
+        char buf[16];
+
+        sprintf(buf, "%d", ll);
+        s = pw ? pw->pw_name : buf;
+        if (pw) pp += sprintf(pp, "%.*s", len-1, s);
+      } else if (cc=='v'||cc=='V')
+        pp += sprintf(pp, "%.*s", len-1, TOYBOX_VERSION);
+      else if (cc=='w'||cc=='W') {
+        if ((s = sss = getvar("PWD"))) {
           if ((ss = getvar("HOME")) && strstart(&s, ss)) {
-            *pp++ = '~';
-            if (--len && *s!='/') *pp++ = '/';
-            len--;
+            if (*s && *s!='/') s = sss;
+            else if (cc!='W' || !*s) {
+              *pp++ = '~';
+              if (--len && *s && *s!='/') *pp++ = '/', len--;
+            }
           }
-          if (len>0) {
-            ll = strlen(s);
-            pp = stpncpy(pp, s, ll>len ? len : ll);
-          }
+          if (len>0) pp += sprintf(pp, "%.*s", len-1, s);
         }
       } else if (!(c = unescape(cc))) {
         *pp++ = '\\';
@@ -3872,6 +3926,8 @@ static void run_lines(void)
       free(dl);
       TT.ff->source = fmemopen(ss, strlen(ss), "r");
     }
+
+    // If we've run out of pipeline segments, pop fcall or return to read input
     if (!TT.ff->pl) {
       if (TT.ff->source) break;
       i = TT.ff->signal;
@@ -3880,22 +3936,24 @@ static void run_lines(void)
       if (!i || !TT.ff || !TT.ff->pl) goto advance;
     }
 
+    // grab first arg, second arg, and ending control character (ala ; or |)
     ctl = TT.ff->pl->end->arg->v[TT.ff->pl->end->arg->c];
     s = *TT.ff->pl->arg->v;
     ss = TT.ff->pl->arg->v[1];
 if (DEBUG) dprintf(2, "%d s=%s ss=%s ctl=%s type=%d pl=%p ff=%p\n", getpid(), (TT.ff->pl->type == 'F') ? ((struct sh_function *)s)->name : s, ss, ctl, TT.ff->pl->type, TT.ff->pl, TT.ff);
     if (!pplist) TT.hfd = 10;
 
-    // Skip disabled blocks, handle pipes and backgrounding
     if (TT.ff->pl->type<2) {
+      // skip disabled blocks
       if (!TT.ff->blk->run) {
         TT.ff->pl = TT.ff->pl->end->next;
 
         continue;
       }
 
+      // set -x tracing
       if (TT.options&OPT_x) {
-        char *ss, *ps4 = getvar("PS4");
+        char *sss, *ps4 = getvar("PS4");
         struct sh_fcall *ff;
 
         // duplicate first char of ps4 call depth times
@@ -3904,22 +3962,21 @@ if (DEBUG) dprintf(2, "%d s=%s ss=%s ctl=%s type=%d pl=%p ff=%p\n", getpid(), (T
           for (ff = TT.ff, i = 0; ff != TT.ff->prev; ff = ff->next)
             if (ff->source && ff->name) i++;
           j = getutf8(ps4, k = strlen(ps4), 0);
-          ss = xmalloc(i*j+k+1);
-          for (k = 0; k<i; k++) memcpy(ss+k*j, ps4, j);
-          strcpy(ss+k*j, ps4+j);
-          do_prompt(ss);
-          free(ss);
+          sss = xmalloc(i*j+k+1);
+          for (k = 0; k<i; k++) memcpy(sss+k*j, ps4, j);
+          strcpy(sss+k*j, ps4+j);
+          do_prompt(sss);
+          free(sss);
 
           // TODO resolve variables
-          ss = pl2str(TT.ff->pl, 1);
-          dprintf(2, "%s\n", ss);
-          free(ss);
+          sss = pl2str(TT.ff->pl, 1);
+          dprintf(2, "%s\n", sss);
+          free(sss);
         }
       }
 
       // pipe data into and out of this segment, I.E. leading/trailing |
-      unredirect(TT.ff->blk->urd);
-      TT.ff->blk->urd = 0;
+      unredirect(&TT.ff->blk->urd);
       TT.ff->blk->pipe = 0;
 
       // Consume pipe from previous segment as stdin.
@@ -3930,7 +3987,7 @@ if (DEBUG) dprintf(2, "%d s=%s ss=%s ctl=%s type=%d pl=%p ff=%p\n", getpid(), (T
         TT.ff->blk->pout = -1;
       }
 
-      // Create output pipe and save next process's stdin in pout
+      // if | out create output pipe and save next process's stdin in pout
       if (ctl && *ctl == '|' && ctl[1] != '|') {
         int pipes[2] = {-1, -1};
 
@@ -4199,10 +4256,7 @@ do_then:
         pplist->job = ++TT.jobcnt;
         arg_add(&TT.jobs, (void *)pplist);
         if (dashi()) dprintf(2, "[%u] %u\n", pplist->job,pplist->pid);
-      } else {
-        toys.exitval = wait_pipeline(pplist);
-        llist_traverse(pplist, (void *)free_process);
-      }
+      } else toys.exitval = wait_pipeline(pplist);
       pplist = 0;
     }
 advance:
@@ -4219,10 +4273,9 @@ advance:
   }
 
   // clean up any unfinished stuff
-  if (pplist) {
-    toys.exitval = wait_pipeline(pplist);
-    llist_traverse(pplist, (void *)free_process);
-  }
+  if (pplist) toys.exitval = wait_pipeline(pplist);
+
+  if (TT.ff) unredirect(&TT.ff->blk->urd);
 }
 
 // set variable
@@ -4901,39 +4954,6 @@ void exec_main(void)
   environ = old;
 }
 
-// Return T.jobs index or -1 from identifier
-// Note, we don't return "ambiguous job spec", we return the first hit or -1.
-// TODO %% %+ %- %?ab
-int find_job(char *s)
-{
-  char *ss;
-  long ll = strtol(s, &ss, 10);
-  int i, j;
-
-  if (!TT.jobs.c) return -1;
-  if (!*s || (!s[1] && strchr("%+-", *s))) {
-    int minus, plus = find_plus_minus(&minus);
-
-    return (*s == '-') ? minus : plus;
-  }
-
-  // Is this a %1 numeric jobspec?
-  if (s != ss && !*ss)
-    for (i = 0; i<TT.jobs.c; i++)
-      if (((struct sh_process *)TT.jobs.v[i])->job == ll) return i;
-
-  // Match start of command or %?abc
-  for (i = 0; i<TT.jobs.c; i++) {
-    struct sh_process *pp = (void *)TT.jobs.v[i];
-
-    if (strstart(&s, *pp->arg.v)) return i;
-    if (*s != '?' || !s[1]) continue;
-    for (j = 0; j<pp->arg.c; j++) if (strstr(pp->arg.v[j], s+1)) return i;
-  }
-
-  return -1;
-}
-
 void jobs_main(void)
 {
   int i, j, minus, plus = find_plus_minus(&minus);
@@ -5086,6 +5106,7 @@ void unalias_main(void)
 #define FOR_wait
 #include "generated/flags.h"
 
+// TODO this is always doing -f
 void wait_main(void)
 {
   struct sh_process *pp;
@@ -5093,13 +5114,19 @@ void wait_main(void)
   long long ll;
   char *s;
 
-  // TODO does -o pipefail affect return code here
-  if (FLAG(n)) toys.exitval = free_process(wait_job(-1, 0));
-  else if (!toys.optc) while (TT.jobs.c) {
-    if (!(pp = wait_job(-1, 0))) break;
+  // TODO does -o pipefail affect return code here (%job can be a pipeline)
+  if (!toys.optc || FLAG(n)) while (TT.jobs.c) {
+    pp = wait_job(-1, 0);
+    ii = pp ? pp->exit : 127;
+    free_process(pp);
+    if (FLAG(n)) {
+      toys.exitval = ii;
+      break;
+    }
   } else for (ii = 0; ii<toys.optc; ii++) {
     ll = estrtol(toys.optargs[ii], &s, 10);
     if (errno || *s) {
+      // TODO %job can be a pipeline, add tests
       if (-1 == (jj = find_job(toys.optargs[ii]))) {
         error_msg("%s: bad pid/job", toys.optargs[ii]);
         continue;
@@ -5110,6 +5137,7 @@ void wait_main(void)
       if (toys.signal) toys.exitval = 128+toys.signal;
       break;
     }
-    toys.exitval = free_process(pp);
+    toys.exitval = pp->exit;
+    free_process(pp);
   }
 }

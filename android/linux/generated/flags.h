@@ -693,9 +693,9 @@
 #undef FLAG_H
 #endif
 
-// dhcp   V:H:F:x*r:O*A#<0=20T#<0=3t#<0=3s:p:i:SBRCaovqnbf
+// dhcp   V:H:F:x*r:O*A#<0=20T#<0=3t#<0=3s:p:i:SBRCuaovqnbf
 #undef OPTSTR_dhcp
-#define OPTSTR_dhcp "V:H:F:x*r:O*A#<0=20T#<0=3t#<0=3s:p:i:SBRCaovqnbf"
+#define OPTSTR_dhcp "V:H:F:x*r:O*A#<0=20T#<0=3t#<0=3s:p:i:SBRCuaovqnbf"
 #ifdef CLEANUP_dhcp
 #undef CLEANUP_dhcp
 #undef FOR_dhcp
@@ -706,6 +706,7 @@
 #undef FLAG_v
 #undef FLAG_o
 #undef FLAG_a
+#undef FLAG_u
 #undef FLAG_C
 #undef FLAG_R
 #undef FLAG_B
@@ -760,9 +761,9 @@
 #undef FLAG_P
 #endif
 
-// diff <2>2(unchanged-line-format):;(old-line-format):;(no-dereference);(new-line-format):;(color)(strip-trailing-cr)B(ignore-blank-lines)d(minimal)b(ignore-space-change)ut(expand-tabs)w(ignore-all-space)i(ignore-case)T(initial-tab)s(report-identical-files)q(brief)a(text)S(starting-file):F(show-function-line):;L(label)*N(new-file)r(recursive)U(unified)#<0=3 <2>2(unchanged-line-format):;(old-line-format):;(no-dereference);(new-line-format):;(color)(strip-trailing-cr)B(ignore-blank-lines)d(minimal)b(ignore-space-change)ut(expand-tabs)w(ignore-all-space)i(ignore-case)T(initial-tab)s(report-identical-files)q(brief)a(text)S(starting-file):F(show-function-line):;L(label)*N(new-file)r(recursive)U(unified)#<0=3
+// diff <2>2(unchanged-line-format):(old-line-format):(no-dereference)(new-line-format):(color)(strip-trailing-cr)B(ignore-blank-lines)d(minimal)b(ignore-space-change)ut(expand-tabs)w(ignore-all-space)i(ignore-case)T(initial-tab)s(report-identical-files)q(brief)a(text)S(starting-file):F(show-function-line):L(label)*N(new-file)r(recursive)U(unified)#<0=3 <2>2(unchanged-line-format):(old-line-format):(no-dereference)(new-line-format):(color)(strip-trailing-cr)B(ignore-blank-lines)d(minimal)b(ignore-space-change)ut(expand-tabs)w(ignore-all-space)i(ignore-case)T(initial-tab)s(report-identical-files)q(brief)a(text)S(starting-file):F(show-function-line):L(label)*N(new-file)r(recursive)U(unified)#<0=3
 #undef OPTSTR_diff
-#define OPTSTR_diff "<2>2(unchanged-line-format):;(old-line-format):;(no-dereference);(new-line-format):;(color)(strip-trailing-cr)B(ignore-blank-lines)d(minimal)b(ignore-space-change)ut(expand-tabs)w(ignore-all-space)i(ignore-case)T(initial-tab)s(report-identical-files)q(brief)a(text)S(starting-file):F(show-function-line):;L(label)*N(new-file)r(recursive)U(unified)#<0=3"
+#define OPTSTR_diff "<2>2(unchanged-line-format):(old-line-format):(no-dereference)(new-line-format):(color)(strip-trailing-cr)B(ignore-blank-lines)d(minimal)b(ignore-space-change)ut(expand-tabs)w(ignore-all-space)i(ignore-case)T(initial-tab)s(report-identical-files)q(brief)a(text)S(starting-file):F(show-function-line):L(label)*N(new-file)r(recursive)U(unified)#<0=3"
 #ifdef CLEANUP_diff
 #undef CLEANUP_diff
 #undef FOR_diff
@@ -2010,13 +2011,15 @@
 #undef FLAG_e
 #endif
 
-// lsusb   i:
+// lsusb   vti:
 #undef OPTSTR_lsusb
-#define OPTSTR_lsusb "i:"
+#define OPTSTR_lsusb "vti:"
 #ifdef CLEANUP_lsusb
 #undef CLEANUP_lsusb
 #undef FOR_lsusb
 #undef FLAG_i
+#undef FLAG_t
+#undef FLAG_v
 #endif
 
 // makedevs   <1>1d:
@@ -2580,13 +2583,12 @@
 #undef FLAG_null
 #endif
 
-// printf <1?^r# <1?^r#
+// printf <1?^ <1?^
 #undef OPTSTR_printf
-#define OPTSTR_printf "<1?^r#"
+#define OPTSTR_printf "<1?^"
 #ifdef CLEANUP_printf
 #undef CLEANUP_printf
 #undef FOR_printf
-#undef FLAG_r
 #endif
 
 // ps k(sort)*P(ppid)*aAdeflMno*O*p(pid)*s*t*Tu*U*g*G*wZ[!ol][+Ae][!oO] k(sort)*P(ppid)*aAdeflMno*O*p(pid)*s*t*Tu*U*g*G*wZ[!ol][+Ae][!oO]
@@ -3326,12 +3328,13 @@
 #undef FLAG_one_file_system
 #endif
 
-// taskset   ^pa
+// taskset   ^p(pid)a(all-tasks)c(cpu-list)
 #undef OPTSTR_taskset
-#define OPTSTR_taskset "^pa"
+#define OPTSTR_taskset "^p(pid)a(all-tasks)c(cpu-list)"
 #ifdef CLEANUP_taskset
 #undef CLEANUP_taskset
 #undef FOR_taskset
+#undef FLAG_c
 #undef FLAG_a
 #undef FLAG_p
 #endif
@@ -3932,9 +3935,9 @@
 #undef FLAG_a
 #endif
 
-// xargs ^E:P#<0(null)=1optr(no-run-if-empty)n#<1(max-args)s#0[!0E] ^E:P#<0(null)=1optr(no-run-if-empty)n#<1(max-args)s#0[!0E]
+// xargs ^(process-slot-var):a:E:P#<0(null)=1optr(no-run-if-empty)n#<1(max-args)s#0[!0E] ^(process-slot-var):a:E:P#<0(null)=1optr(no-run-if-empty)n#<1(max-args)s#0[!0E]
 #undef OPTSTR_xargs
-#define OPTSTR_xargs "^E:P#<0(null)=1optr(no-run-if-empty)n#<1(max-args)s#0[!0E]"
+#define OPTSTR_xargs "^(process-slot-var):a:E:P#<0(null)=1optr(no-run-if-empty)n#<1(max-args)s#0[!0E]"
 #ifdef CLEANUP_xargs
 #undef CLEANUP_xargs
 #undef FOR_xargs
@@ -3947,6 +3950,8 @@
 #undef FLAG_o
 #undef FLAG_P
 #undef FLAG_E
+#undef FLAG_a
+#undef FLAG_process_slot_var
 #endif
 
 // xxd >1c#<0>256l#o#g#<0=2eiprs#[!rs][!re] >1c#<0>256l#o#g#<0=2eiprs#[!rs][!re]
@@ -4651,22 +4656,23 @@
 #define FLAG_v (FORCED_FLAG<<4)
 #define FLAG_o (FORCED_FLAG<<5)
 #define FLAG_a (FORCED_FLAG<<6)
-#define FLAG_C (FORCED_FLAG<<7)
-#define FLAG_R (FORCED_FLAG<<8)
-#define FLAG_B (FORCED_FLAG<<9)
-#define FLAG_S (FORCED_FLAG<<10)
-#define FLAG_i (FORCED_FLAG<<11)
-#define FLAG_p (FORCED_FLAG<<12)
-#define FLAG_s (FORCED_FLAG<<13)
-#define FLAG_t (FORCED_FLAG<<14)
-#define FLAG_T (FORCED_FLAG<<15)
-#define FLAG_A (FORCED_FLAG<<16)
-#define FLAG_O (FORCED_FLAG<<17)
-#define FLAG_r (FORCED_FLAG<<18)
-#define FLAG_x (FORCED_FLAG<<19)
-#define FLAG_F (FORCED_FLAG<<20)
-#define FLAG_H (FORCED_FLAG<<21)
-#define FLAG_V (FORCED_FLAG<<22)
+#define FLAG_u (FORCED_FLAG<<7)
+#define FLAG_C (FORCED_FLAG<<8)
+#define FLAG_R (FORCED_FLAG<<9)
+#define FLAG_B (FORCED_FLAG<<10)
+#define FLAG_S (FORCED_FLAG<<11)
+#define FLAG_i (FORCED_FLAG<<12)
+#define FLAG_p (FORCED_FLAG<<13)
+#define FLAG_s (FORCED_FLAG<<14)
+#define FLAG_t (FORCED_FLAG<<15)
+#define FLAG_T (FORCED_FLAG<<16)
+#define FLAG_A (FORCED_FLAG<<17)
+#define FLAG_O (FORCED_FLAG<<18)
+#define FLAG_r (FORCED_FLAG<<19)
+#define FLAG_x (FORCED_FLAG<<20)
+#define FLAG_F (FORCED_FLAG<<21)
+#define FLAG_H (FORCED_FLAG<<22)
+#define FLAG_V (FORCED_FLAG<<23)
 #endif
 
 #ifdef FOR_dhcp6
@@ -5855,6 +5861,8 @@
 #define TT this.lsusb
 #endif
 #define FLAG_i (FORCED_FLAG<<0)
+#define FLAG_t (FORCED_FLAG<<1)
+#define FLAG_v (FORCED_FLAG<<2)
 #endif
 
 #ifdef FOR_makedevs
@@ -6379,7 +6387,6 @@
 #ifndef TT
 #define TT this.printf
 #endif
-#define FLAG_r (1LL<<0)
 #endif
 
 #ifdef FOR_ps
@@ -7069,8 +7076,9 @@
 #ifndef TT
 #define TT this.taskset
 #endif
-#define FLAG_a (FORCED_FLAG<<0)
-#define FLAG_p (FORCED_FLAG<<1)
+#define FLAG_c (FORCED_FLAG<<0)
+#define FLAG_a (FORCED_FLAG<<1)
+#define FLAG_p (FORCED_FLAG<<2)
 #endif
 
 #ifdef FOR_tcpsvd
@@ -7633,6 +7641,8 @@
 #define FLAG_o (1LL<<6)
 #define FLAG_P (1LL<<7)
 #define FLAG_E (1LL<<8)
+#define FLAG_a (1LL<<9)
+#define FLAG_process_slot_var (1LL<<10)
 #endif
 
 #ifdef FOR_xxd
